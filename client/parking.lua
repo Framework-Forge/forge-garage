@@ -114,14 +114,15 @@ AddEventHandler('onResourceStop',function(resource)
         pr_lib.target.removeModel({'prop_parknmeter_01','prop_parknmeter_02'},'forge_garage:mapMeter')
     end
 end)
-function GarageParkingEditor.configure(name)
-    local g=GarageZone[name]
+function GarageParkingEditor.configure(name, menu)
+    local g=(menu and menu.zones() or GarageZone)[name]
     if not g or not g.persist then
         utils.notify('Ative a persistencia para usar parquimetros.','error')
         return false
     end
+    local ui=menu or pr_lib
     local old=g.parking or {}
-    local input=pr_lib.inputDialog('Parquimetros: '..name,{
+    local input=ui.inputDialog('Parquimetros: '..name,{
         {type='checkbox',label='Ativar cobranca de estacionamento',checked=old.enabled==true or old.requested==true},
         {type='select',label='Cobranca por',required=true,default=old.unit or 'hour',options={
             {value='hour',label='Hora do jogo (ou fracao)'},{value='day',label='Dia do jogo (ou fracao)'}}},
@@ -142,7 +143,7 @@ function GarageParkingEditor.configure(name)
     if input[7]=='existing' then
         utils.notify('Aviso: sem um parquimetro do mapa a ate 30m das vagas, o jogador nao conseguira pagar o estacionamento. Nenhum objeto sera exigido ou criado.','warning',15000)
     else
-        local quantity=pr_lib.inputDialog('Pontos de pagamento',{
+        local quantity=ui.inputDialog('Pontos de pagamento',{
             {type='number',label='Quantidade de parquimetros',description='Independente da quantidade de vagas; cada terminal atende todo o estacionamento.',required=true,min=0,max=100,default=#(old.meters or {})}
         })
         if not quantity then return false end
@@ -151,7 +152,7 @@ function GarageParkingEditor.configure(name)
         if count==0 then utils.notify('Sem pontos de pagamento, o jogador nao conseguira pagar o estacionamento.','warning',12000) end
         for i=1,count do
             local previous=old.meters and old.meters[i]
-            local options=pr_lib.inputDialog(('Ponto de pagamento %d'):format(i),{
+            local options=ui.inputDialog(('Ponto de pagamento %d'):format(i),{
                 {type='select',label='Modelo',required=true,default=previous and previous.model or 'prop_parknmeter_01',options={
                     {value='prop_parknmeter_01',label='prop_parknmeter_01'},{value='prop_parknmeter_02',label='prop_parknmeter_02'}}},
                 {type='checkbox',label='Manter posicao atual (se cadastrada)',checked=previous~=nil}
@@ -160,10 +161,13 @@ function GarageParkingEditor.configure(name)
             local coords
             if previous and options[2] then coords=previous.coords
             else
-                local resultPromise=promise.new()
-                local started=pr_lib.devtools.placeObject(options[1],1,function(result) resultPromise:resolve(result or false) end)
-                if not started then return false end
-                local result=Citizen.Await(resultPromise)
+                local function placeMeter()
+                    local resultPromise=promise.new()
+                    local started=pr_lib.devtools.placeObject(options[1],1,function(result) resultPromise:resolve(result or false) end)
+                    if started then return Citizen.Await(resultPromise) end
+                end
+                local result
+                if menu then result=menu.world(placeMeter) else result=placeMeter() end
                 if not result then return false end
                 coords={x=result.x,y=result.y,z=result.z,w=result.heading or 0}
             end
@@ -175,9 +179,9 @@ function GarageParkingEditor.configure(name)
         paymentAccount=input[5],exitCooldownSeconds=input[6],meterMode=input[7],meters=meters}
     return true
 end
-function GarageParkingEditor.afterSpots(name)
-    local g=GarageZone[name]
+function GarageParkingEditor.afterSpots(name, menu)
+    local g=(menu and menu.zones() or GarageZone)[name]
     if g.parking and g.parking.requested and not g.parking.enabled then
-        GarageParkingEditor.configure(name)
+        GarageParkingEditor.configure(name, menu)
     end
 end

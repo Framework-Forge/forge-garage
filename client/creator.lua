@@ -1,3 +1,4 @@
+local admin = GarageAdminMenu
 local spawnPoint = GarageBridge.loadModule('modules.spawnpoint')
 local pedcreator = GarageBridge.loadModule('modules.pedcreator')
 
@@ -34,61 +35,39 @@ local function buildGarageZone(points, bounds)
 end
 
 local function returnToContext(contextId)
-    if not contextId then return end
-
-    CreateThread(function()
-        Wait(0)
-        pr_lib.showContext(contextId)
-    end)
+    if contextId then admin.showContext(contextId) end
 end
 
---- Blip Input
----@param impound boolean
----@return promise
 local function blipInput(impound, gLabel)
-    local p = promise.new()
-    CreateThread(function()
-        ---@class BlipData
-        local br = {}
-        
-        ::tryAgain::
-        local blipinput = pr_lib.inputDialog('BLIP', {
+    while true do
+        local input = admin.inputDialog('BLIP', {
             { type = 'number', label = GarageBridge.locale("input.admin.creator_bliptype"), required = true, default = impound and 68 or 357},
             { type = 'number', label = GarageBridge.locale("input.admin.creator_blipcolor"), required = true, default = 3},
             { type = 'input', label = GarageBridge.locale("input.admin.creator_bliplabel"), required = true, default = gLabel },
         })
-
-        local hi = blipinput
-        if not hi then
-            return
+        if not input then return end
+        if not utils.string.isEmpty(input[3]) then
+            return { type = input[1], color = input[2], label = input[3] }
         end
-
-        if utils.string.isEmpty(hi[3]) then
-            goto tryAgain
-        end
-
-        br.type = hi[1]
-        br.color = hi[2]
-        br.label = hi[3]
-        p:resolve(br)
-    end)
-    return Citizen.Await(p)
+    end
 end
 
 --- Create garage input
 local function createGarage ()
-    local started = pr_lib.devtools.drawPolyzone3D({
-        minPoints = 3,
-        wallHeight = 4.0,
-        freezePlayer = true,
-    }, function(points, bounds)
+    local started = admin.tool(function(done)
+        return pr_lib.devtools.drawPolyzone3D({
+            minPoints = 3,
+            wallHeight = 4.0,
+            freezePlayer = true,
+        }, done)
+    end, function(points, bounds)
         local zones = buildGarageZone(points, bounds)
         if not zones then
             listGarage()
             return
         end
 
-            local input = pr_lib.inputDialog('RHD GARAGE (Creator)', {
+            local input = admin.inputDialog('RHD GARAGE (Creator)', {
                 { type = 'input', label = GarageBridge.locale("input.admin.creator_labelgarage"), placeholder = 'Alta Garage', required = true },
                 { type = 'multi-select', label = GarageBridge.locale("input.admin.creator_typevehicle"), options = {
                     {value = "car", label = "Carros"},
@@ -116,16 +95,16 @@ local function createGarage ()
                 local gtype = input[2]
                 local blip = input[3] and blipInput(Impound, label) or nil
                 local shared = input[5]
-                local sp = input[6] and spawnPoint.create(zones, false, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
+                local sp = input[6] and admin.world(spawnPoint.create, zones, false, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
                 local persist = input[7]
-                local interact = tPed and pedcreator.start(zones) or input[8]
+                local interact = tPed and admin.world(pedcreator.start, zones) or input[8]
 
                 if tPed and not sp then
                     Wait(1000)
-                    sp = spawnPoint.create(zones, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
+                    sp = admin.world(spawnPoint.create, zones, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
                 end
 
-                GarageZone[label] = {
+                admin.zones()[label] = {
                     type = gtype,
                     blip = blip,
                     zones = zones,
@@ -137,8 +116,8 @@ local function createGarage ()
                     interaction = interact
                 }
                 
-                gzf.save(GarageZone)
-                utils.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
+                if not admin.save() then return end
+                admin.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
             end
         end)
 
@@ -148,7 +127,7 @@ local function createGarage ()
 end
 
 local function notifyPersistentOpeningIgnored()
-    utils.notify("Garagens IPL ou com persistencia ignoram o modo de abertura. A gestao acontece pela persistencia dos veiculos estacionados.", "inform", 9000)
+    admin.notify("Garagens IPL ou com persistencia ignoram o modo de abertura. A gestao acontece pela persistencia dos veiculos estacionados.", "inform", 9000)
 end
 
 local function getIplBucket(label)
@@ -260,7 +239,7 @@ local function collectKnownCreatorIpls()
         end
     end
 
-    for _, garage in pairs(GarageZone or {}) do
+    for _, garage in pairs(admin.zones() or {}) do
         local model = garage and garage.ipl and garage.ipl.model
         local list = normalizeIplList(model)
         for j = 1, #list do
@@ -340,7 +319,7 @@ local function currentSafetyEntry()
 end
 
 local function createGarageIpl()
-    local input = pr_lib.inputDialog('RHD GARAGE (Creator)', {
+    local input = admin.inputDialog('RHD GARAGE (Creator)', {
         { type = 'input', label = GarageBridge.locale("input.admin.creator_labelgarage"), placeholder = 'Alta Garage', required = true },
         { type = 'multi-select', label = GarageBridge.locale("input.admin.creator_typevehicle"), options = {
             {value = "car", label = "Carros"},
@@ -377,7 +356,7 @@ local function createGarageIpl()
     local persist = useIpl and true or input[7]
     local metered = input[10] == true
     if metered and not persist then
-        utils.notify('Parquimetros exigem persistencia.', 'error')
+        admin.notify('Parquimetros exigem persistencia.', 'error')
         listGarage()
         return
     end
@@ -389,7 +368,7 @@ local function createGarageIpl()
 
     if useIpl then
         local safetyEntry = currentSafetyEntry()
-        GarageZone[label] = {
+        admin.zones()[label] = {
             type = gtype,
             blip = blip,
             impound = impound,
@@ -415,21 +394,23 @@ local function createGarageIpl()
         }
 
         if metered then
-            GarageZone[label].parking = { enabled = false, requested = true, meters = {} }
-            utils.notify('Configure a cobranca e escolha usar parquimetros do mapa ou posicionar pontos de pagamento.', 'info', 9000)
+            admin.zones()[label].parking = { enabled = false, requested = true, meters = {} }
+            admin.notify('Configure a cobranca e escolha usar parquimetros do mapa ou posicionar pontos de pagamento.', 'info', 9000)
         end
-        gzf.save(GarageZone)
-        utils.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
-        utils.notify("Entrada principal de seguranca criada na sua posicao atual.", "inform", 8000)
+        if not admin.save() then return end
+        admin.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
+        admin.notify("Entrada principal de seguranca criada na sua posicao atual.", "inform", 8000)
         listGarage()
         return
     end
 
-    local started = pr_lib.devtools.drawPolyzone3D({
-        minPoints = 3,
-        wallHeight = 4.0,
-        freezePlayer = true,
-    }, function(points, bounds)
+    local started = admin.tool(function(done)
+        return pr_lib.devtools.drawPolyzone3D({
+            minPoints = 3,
+            wallHeight = 4.0,
+            freezePlayer = true,
+        }, done)
+    end, function(points, bounds)
             local createdZone = buildGarageZone(points, bounds)
             if not createdZone then
                 listGarage()
@@ -437,15 +418,15 @@ local function createGarageIpl()
             end
 
             local tPed = not persist and input[9] == 'targetped'
-            local sp = (input[6] or metered) and spawnPoint.create(createdZone, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
-            local interact = not persist and (tPed and pedcreator.start(createdZone) or input[9]) or nil
+            local sp = (input[6] or metered) and admin.world(spawnPoint.create, createdZone, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
+            local interact = not persist and (tPed and admin.world(pedcreator.start, createdZone) or input[9]) or nil
 
             if tPed and not sp then
                 Wait(1000)
-                sp = spawnPoint.create(createdZone, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
+                sp = admin.world(spawnPoint.create, createdZone, true, nil, gtype) or nil ---@type table<string, vector3[]|string[]>
             end
 
-            GarageZone[label] = {
+            admin.zones()[label] = {
                 type = gtype,
                 blip = blip,
                 zones = createdZone,
@@ -458,11 +439,11 @@ local function createGarageIpl()
             }
 
             if metered then
-                GarageZone[label].parking = { enabled = false, requested = true, meters = {} }
-                GarageParkingEditor.configure(label)
+                admin.zones()[label].parking = { enabled = false, requested = true, meters = {} }
+                GarageParkingEditor.configure(label, admin)
             end
-            gzf.save(GarageZone)
-            utils.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
+            if not admin.save() then return end
+            admin.notify(GarageBridge.locale("notify.admin.success_create", label:upper()), "success")
             listGarage()
         end)
 
@@ -797,9 +778,9 @@ end
 exports("commitPropertyGarageDraft", commitPropertyGarageDraft)
 --- Delete garage by index
 local function delete(self)
-    GarageZone[self.label --[[@as string]]] = nil
-    gzf.save(GarageZone)
-    utils.notify(GarageBridge.locale("notify.admin.success_deleted", self.label --[[@as string]]), "success")
+    admin.zones()[self.label --[[@as string]]] = nil
+    if not admin.save() then return end
+    admin.notify(GarageBridge.locale("notify.admin.success_deleted", self.label --[[@as string]]), "success")
     listGarage()
 end
 
@@ -826,55 +807,57 @@ local function setBlip(self)
                         label = gBlip and gBlip.label or k
                     }
 
-                    local blipinput = pr_lib.inputDialog('BLIP', {
+                    local blipinput = admin.inputDialog('BLIP', {
                         { type = 'number', label = GarageBridge.locale("input.admin.creator_bliptype"), required = true, default = placeholder.type },
                         { type = 'number', label = GarageBridge.locale("input.admin.creator_blipcolor"), required = true, default = placeholder.color },
                         { type = 'input', label = GarageBridge.locale("input.admin.creator_bliplabel"), required = true, default = placeholder.label },
                     })
 
                     if blipinput then
-                        GarageZone[k].blip = {
+                        admin.zones()[k].blip = {
                             type = blipinput[1],
                             color = blipinput[2],
                             label = blipinput[3]
                         }
-                        gzf.save(GarageZone)
-                        utils.notify(GarageBridge.locale("notify.admin.success_editblip"), "success")
+                        if not admin.save() then return end
+                        admin.notify(GarageBridge.locale("notify.admin.success_editblip"), "success")
                     end
-                    setBlip({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+                    setBlip({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
                 end
             },
             {
                 title = GarageBridge.locale("context.admin.blip_remove"),
                 icon = "trash",
                 onSelect = function()
-                    GarageZone[k].blip = nil
-                    gzf.save(GarageZone)
-                    utils.notify("Blip berhasil di hapus", "success")
-                    setBlip({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+                    admin.zones()[k].blip = nil
+                    if not admin.save() then return end
+                    admin.notify("Blip berhasil di hapus", "success")
+                    setBlip({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
                 end
             }
         }
     }
-    utils.createMenu(blipContext)
+    admin.menu(blipContext)
 end
 
 --- Change garage locations
 local function changeLocation(self)
-    local started = pr_lib.devtools.drawPolyzone3D({
-        minPoints = 3,
-        wallHeight = 4.0,
-        freezePlayer = true,
-    }, function(points, bounds)
+    local started = admin.tool(function(done)
+        return pr_lib.devtools.drawPolyzone3D({
+            minPoints = 3,
+            wallHeight = 4.0,
+            freezePlayer = true,
+        }, done)
+    end, function(points, bounds)
             local Zones = buildGarageZone(points, bounds)
             if not Zones then
                 returnToContext(self.returnMenu)
                 return
             end
 
-            GarageZone[self.label --[[@as string]]].zones = Zones
-            gzf.save(GarageZone)
-            utils.notify(GarageBridge.locale("notify.admin.success_changelocation"), "success")
+            admin.zones()[self.label --[[@as string]]].zones = Zones
+            if not admin.save() then return end
+            admin.notify(GarageBridge.locale("notify.admin.success_changelocation"), "success")
             returnToContext(self.returnMenu)
         end)
 
@@ -887,7 +870,7 @@ end
 local function teleportToLocation(self)
     local coords = self.coords --[[@as vector3]]
     if not coords then
-        utils.notify("Esta garagem ainda nao possui local configurado.", "error")
+        admin.notify("Esta garagem ainda nao possui local configurado.", "error")
         returnToContext(self.returnMenu)
         return
     end
@@ -948,28 +931,28 @@ end
 
 local function placeIplVehiclePoint(label, defaultHeading, cb)
     if not pr_lib or not pr_lib.devtools or type(pr_lib.devtools.placeVehicle) ~= "function" then
-        utils.notify("DevTools do pr_bridge indisponivel para posicionar veiculo.", "error", 8000)
+        admin.notify("DevTools do pr_bridge indisponivel para posicionar veiculo.", "error", 8000)
         return false
     end
 
-    utils.notify(label .. ": posicione o veiculo e pressione ENTER para salvar.", "inform", 8000)
-    local started = pr_lib.devtools.placeVehicle("kuruma", 1, function(placement)
+    admin.notify(label .. ": posicione o veiculo e pressione ENTER para salvar.", "inform", 8000)
+    local started = admin.tool(function(done)
+        return pr_lib.devtools.placeVehicle("kuruma", 1, done, {
+            preview = true,
+            freezePlayer = true,
+            heading = defaultHeading,
+            heightOffset = 0.0,
+            heightStep = 0.01,
+            modelTimeout = 5000,
+        })
+    end, function(placement)
         local point = pointFromVehiclePlacement(placement)
-        if not point then
-            utils.notify("Posicionamento cancelado.", "inform")
-        end
+        if not point then admin.notify("Posicionamento cancelado.", "inform") end
         cb(point)
-    end, {
-        preview = true,
-        freezePlayer = true,
-        heading = defaultHeading,
-        heightOffset = 0.0,
-        heightStep = 0.01,
-        modelTimeout = 5000
-    })
+    end)
 
     if started ~= true then
-        utils.notify("Nao foi possivel iniciar o posicionador de veiculo.", "error")
+        admin.notify("Nao foi possivel iniciar o posicionador de veiculo.", "error")
         return false
     end
 
@@ -977,32 +960,32 @@ local function placeIplVehiclePoint(label, defaultHeading, cb)
 end
 
 local function ensureIplData(k)
-    GarageZone[k].ipl = GarageZone[k].ipl or {}
-    GarageZone[k].ipl.enabled = true
-    GarageZone[k].ipl.bucket = GarageZone[k].ipl.bucket or getIplBucket(k)
-    GarageZone[k].ipl.allowVehicle = GarageZone[k].ipl.allowVehicle ~= false
-    GarageZone[k].ipl.entries = GarageZone[k].ipl.entries or {}
-    if GarageZone[k].ipl.entry and #GarageZone[k].ipl.entries == 0 then
-        GarageZone[k].ipl.entries[1] = {
+    admin.zones()[k].ipl = admin.zones()[k].ipl or {}
+    admin.zones()[k].ipl.enabled = true
+    admin.zones()[k].ipl.bucket = admin.zones()[k].ipl.bucket or getIplBucket(k)
+    admin.zones()[k].ipl.allowVehicle = admin.zones()[k].ipl.allowVehicle ~= false
+    admin.zones()[k].ipl.entries = admin.zones()[k].ipl.entries or {}
+    if admin.zones()[k].ipl.entry and #admin.zones()[k].ipl.entries == 0 then
+        admin.zones()[k].ipl.entries[1] = {
             label = "Entrada 1",
-            coords = GarageZone[k].ipl.entry,
-            mode = GarageZone[k].ipl.allowVehicle == false and "ped" or "both"
+            coords = admin.zones()[k].ipl.entry,
+            mode = admin.zones()[k].ipl.allowVehicle == false and "ped" or "both"
         }
     end
-    GarageZone[k].ipl.floors = GarageZone[k].ipl.floors or {}
-    GarageZone[k].ipl.parkingSpots = GarageZone[k].ipl.parkingSpots or {}
-    if GarageZone[k].ipl.exit and #GarageZone[k].ipl.floors == 0 then
-        GarageZone[k].ipl.floors[1] = {
+    admin.zones()[k].ipl.floors = admin.zones()[k].ipl.floors or {}
+    admin.zones()[k].ipl.parkingSpots = admin.zones()[k].ipl.parkingSpots or {}
+    if admin.zones()[k].ipl.exit and #admin.zones()[k].ipl.floors == 0 then
+        admin.zones()[k].ipl.floors[1] = {
             label = "Andar 1",
-            coords = GarageZone[k].ipl.exit,
-            mode = GarageZone[k].ipl.allowVehicle == false and "ped" or "both"
+            coords = admin.zones()[k].ipl.exit,
+            mode = admin.zones()[k].ipl.allowVehicle == false and "ped" or "both"
         }
     end
-    GarageZone[k].ipl.entry = GarageZone[k].ipl.entries[1] and GarageZone[k].ipl.entries[1].coords or GarageZone[k].ipl.entry
-    GarageZone[k].ipl.exit = GarageZone[k].ipl.floors[1] and GarageZone[k].ipl.floors[1].coords or GarageZone[k].ipl.exit
-    GarageZone[k].persist = true
-    GarageZone[k].interaction = nil
-    return GarageZone[k].ipl
+    admin.zones()[k].ipl.entry = admin.zones()[k].ipl.entries[1] and admin.zones()[k].ipl.entries[1].coords or admin.zones()[k].ipl.entry
+    admin.zones()[k].ipl.exit = admin.zones()[k].ipl.floors[1] and admin.zones()[k].ipl.floors[1].coords or admin.zones()[k].ipl.exit
+    admin.zones()[k].persist = true
+    admin.zones()[k].interaction = nil
+    return admin.zones()[k].ipl
 end
 
 local function hasValidIplEntry(data)
@@ -1028,7 +1011,7 @@ local function applyIplModel(self)
 
     local data = ensureIplData(self.k)
     if not hasValidIplEntry(data) then
-        utils.notify("Crie uma entrada externa antes de selecionar o modelo IPL.", "error", 8000)
+        admin.notify("Crie uma entrada externa antes de selecionar o modelo IPL.", "error", 8000)
         returnToContext(self.returnMenu)
         return
     end
@@ -1036,7 +1019,7 @@ local function applyIplModel(self)
     if formatIplName(data.model) ~= formatIplName(selected.ipl) then
         GarageVisualClient.cancel()
         GarageVisualClient.reset(self.k)
-        if data.manager then utils.notify('Modelo alterado: reposicione o painel de layout no novo interior.', 'inform') end
+        if data.manager then admin.notify('Modelo alterado: reposicione o painel de layout no novo interior.', 'inform') end
         data.manager, data.visual = nil, nil
         data.visualRevision = (data.visualRevision or 0) + 1
     end
@@ -1051,7 +1034,7 @@ local function applyIplModel(self)
         }
         data.exit = selected.preview
     end
-    gzf.save(GarageZone)
+    if not admin.save() then return end
 
     gzf.setVisualGarage(self.k)
     if selected.preview then
@@ -1061,14 +1044,14 @@ local function applyIplModel(self)
         return
     end
 
-    utils.notify("Modelo IPL selecionado: " .. selected.label, "success", 8000)
+    admin.notify("Modelo IPL selecionado: " .. selected.label, "success", 8000)
     returnToContext(self.returnMenu)
 end
 
 local function setIplModel(self)
     local data = ensureIplData(self.k)
     if not hasValidIplEntry(data) then
-        utils.notify("Crie uma entrada externa antes de selecionar o modelo IPL.", "error", 8000)
+        admin.notify("Crie uma entrada externa antes de selecionar o modelo IPL.", "error", 8000)
         returnToContext(self.returnMenu)
         return
     end
@@ -1094,12 +1077,12 @@ local function setIplModel(self)
     end
 
     if #options == 0 then
-        utils.notify("Nenhum modelo IPL foi configurado em Config.GarageIpls.", "error", 8000)
+        admin.notify("Nenhum modelo IPL foi configurado em Config.GarageIpls.", "error", 8000)
         returnToContext(self.returnMenu)
         return
     end
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Selecionar Modelo IPL",
         menu = self.returnMenu,
@@ -1123,7 +1106,7 @@ local function setIplEntry(self)
         label = "Adicionar nova entrada"
     }
 
-    local input = pr_lib.inputDialog("Entrada do IPL", {
+    local input = admin.inputDialog("Entrada do IPL", {
         { type = "select", label = "Entrada", options = options, default = 0, required = true },
         { type = "input", label = "Nome da entrada", placeholder = "Ex: Rua / Fundos / Subsolo", required = false },
         { type = "select", label = "Permitir acesso", options = iplAccessOptions(), default = data.entries[1] and data.entries[1].mode or "both", required = true }
@@ -1160,8 +1143,8 @@ local function setIplEntry(self)
         end
 
         data.entry = data.entries[1] and data.entries[1].coords or data.entry
-        gzf.save(GarageZone)
-        utils.notify("Entrada do IPL salva com sucesso.", "success")
+        if not admin.save() then return end
+        admin.notify("Entrada do IPL salva com sucesso.", "success")
         returnToContext(self.returnMenu)
     end
 
@@ -1190,7 +1173,7 @@ local function setIplFloor(self)
         label = "Adicionar novo andar"
     }
 
-    local selection = pr_lib.inputDialog("Elevador do IPL", {
+    local selection = admin.inputDialog("Elevador do IPL", {
         { type = "select", label = "Ponto do elevador", options = options, default = 0, required = true }
     })
 
@@ -1201,7 +1184,7 @@ local function setIplFloor(self)
 
     local index = tonumber(selection[1]) or 0
     local current = index > 0 and data.floors[index] or nil
-    local input = pr_lib.inputDialog(index > 0 and "Editar elevador" or "Novo elevador", {
+    local input = admin.inputDialog(index > 0 and "Editar elevador" or "Novo elevador", {
         {
             type = "input",
             label = "Nome do andar",
@@ -1248,8 +1231,8 @@ local function setIplFloor(self)
         end
 
         data.exit = data.floors[1] and data.floors[1].coords or data.exit
-        gzf.save(GarageZone)
-        utils.notify("Ponto de elevador salvo com sucesso.", "success")
+        if not admin.save() then return end
+        admin.notify("Ponto de elevador salvo com sucesso.", "success")
         returnToContext(self.returnMenu)
     end
 
@@ -1272,7 +1255,7 @@ local function setIplParkingSpot(self)
         existing.v[i] = spot.vehicle or spot.model or "kuruma"
     end
 
-    local result = spawnPoint.create(nil, false, existing, GarageZone[self.k].type, true)
+    local result = admin.world(spawnPoint.create, nil, false, existing, admin.zones()[self.k].type, true)
     if not result then
         returnToContext(self.returnMenu)
         return
@@ -1288,9 +1271,9 @@ local function setIplParkingSpot(self)
         }
     end
 
-    GarageParkingEditor.afterSpots(self.k)
-    gzf.save(GarageZone)
-    utils.notify("Vagas IPL atualizadas com sucesso.", "success")
+    GarageParkingEditor.afterSpots(self.k, admin)
+    if not admin.save() then return end
+    admin.notify("Vagas IPL atualizadas com sucesso.", "success")
     returnToContext(self.returnMenu)
 end
 
@@ -1323,7 +1306,7 @@ local function listIplParkingSpots(self)
         }
     end
 
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 local listIplFloors
@@ -1337,12 +1320,12 @@ local function deleteIplFloor(self)
     end
 
     if #data.floors <= 1 and data.model then
-        utils.notify("Nao e possivel apagar o ultimo elevador interno enquanto houver um modelo IPL selecionado.", "error", 8000)
+        admin.notify("Nao e possivel apagar o ultimo elevador interno enquanto houver um modelo IPL selecionado.", "error", 8000)
         returnToContext(self.returnMenu)
         return
     end
 
-    local confirmed = pr_lib.alertDialog({
+    local confirmed = admin.alertDialog({
         header = "Apagar Andar",
         content = ("Deseja apagar o andar/elevador interno **%s**?"):format(floor.label or self.index),
         centered = true,
@@ -1356,8 +1339,8 @@ local function deleteIplFloor(self)
 
     table.remove(data.floors, self.index)
     data.exit = data.floors[1] and data.floors[1].coords or nil
-    gzf.save(GarageZone)
-    utils.notify("Andar/elevador interno apagado com sucesso.", "success")
+    if not admin.save() then return end
+    admin.notify("Andar/elevador interno apagado com sucesso.", "success")
     listIplFloors({ k = self.k, mode = self.mode, parentMenu = self.parentMenu })
 end
 
@@ -1370,7 +1353,7 @@ local function openIplFloorActions(self)
     end
 
     local contextId = ("rhd:ipl_floor_actions_%s_%s"):format(self.k, self.index)
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = floor.label or ("Andar " .. self.index),
         menu = self.listMenu,
@@ -1443,7 +1426,7 @@ listIplFloors = function(self)
         }
     end
 
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 local function listIplElevators(self)
@@ -1456,7 +1439,7 @@ local function listIplElevators(self)
         counts[mode] = (counts[mode] or 0) + 1
     end
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Elevadores Internos: " .. self.k,
         menu = self.parentMenu or ("rhd:ipl_elevator_system_" .. self.k),
@@ -1546,14 +1529,14 @@ local function listIplEntries(self)
         }
     end
 
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 local function listIplElevatorSystem(self)
     local data = ensureIplData(self.k)
     local contextId = "rhd:ipl_elevator_system_" .. self.k
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Sistema de Elevadores: " .. self.k,
         menu = "rhd:ipl_settings_" .. self.k,
@@ -1611,7 +1594,7 @@ local function listIplTeleports(self)
         }
     end
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Teleportes: " .. self.k,
         menu = "rhd:ipl_settings_" .. self.k,
@@ -1622,7 +1605,7 @@ end
 function teleportToIplPoint(self)
     local coords = self.coords
     if not coords then
-        utils.notify("Este ponto ainda nao foi configurado.", "error")
+        admin.notify("Este ponto ainda nao foi configurado.", "error")
         returnToContext(self.returnMenu)
         return
     end
@@ -1670,8 +1653,8 @@ end
 local function toggleIplVehicleAccess(self)
     local data = ensureIplData(self.k)
     data.allowVehicle = not data.allowVehicle
-    gzf.save(GarageZone)
-    utils.notify("Entrada com veiculo alterada.", "success")
+    if not admin.save() then return end
+    admin.notify("Entrada com veiculo alterada.", "success")
 end
 
 local function visualManagerOptions(self)
@@ -1684,17 +1667,21 @@ local function visualManagerOptions(self)
     local id = 'rhd:ipl_visual_config_' .. k
     local function reopen() visualManagerOptions({ k = k }) end
     local function save(value)
-        local result = GarageBridge.callback.await('forge_garage:visual:configure', false, k, value)
+        local result = admin.await('forge_garage:visual:configure', false, k, value)
         if result and result.success then
-            GarageZone[k].ipl.manager = value or nil
-            gzf.refresh()
-            gzf.setVisualGarage(k)
+            if admin.hosted() then
+                admin.zones()[k].ipl.manager = result.manager or nil
+            else
+                admin.zones()[k].ipl.manager = value or nil
+                gzf.refresh()
+                gzf.setVisualGarage(k)
+            end
         end
-        utils.notify(result and result.message or 'Não foi possível salvar.', result and result.success and 'success' or 'error')
+        admin.notify(result and result.message or 'Não foi possível salvar.', result and result.success and 'success' or 'error')
         reopen()
     end
     local function configure(position)
-        local input = pr_lib.inputDialog('Acesso ao gerenciador', {
+        local input = admin.inputDialog('Acesso ao gerenciador', {
             { type = 'select', label = 'Quem pode alterar o visual?', required = true,
                 default = manager and manager.access or 'public', options = {
                     { value = 'public', label = 'Público — usuários da garagem' },
@@ -1704,16 +1691,16 @@ local function visualManagerOptions(self)
         if not input then return reopen() end
         local propertyId
         if input[1] == 'residential' then
-            local rows = GarageBridge.callback.await('forge_garage:visual:properties', false) or {}
+            local rows = admin.await('forge_garage:visual:properties', false) or {}
             local properties = {}
             for _, row in ipairs(rows) do
                 properties[#properties+1] = { value = tostring(row.property_id), label = ('Imóvel %s — %s'):format(row.property_id, row.street or '') }
             end
             if #properties == 0 then
-                utils.notify('Nenhum imóvel disponível no forge-housing.', 'error')
+                admin.notify('Nenhum imóvel disponível no forge-housing.', 'error')
                 return reopen()
             end
-            local selected = pr_lib.inputDialog('Vincular residência', {
+            local selected = admin.inputDialog('Vincular residência', {
                 { type = 'select', label = 'Imóvel', options = properties, searchable = true, required = true, default = manager and manager.propertyId }
             })
             if not selected then return reopen() end
@@ -1734,14 +1721,14 @@ local function visualManagerOptions(self)
         end
         addModel(manager and manager.model or 'a_m_m_business_01')
         for _, model in ipairs(GarageBridge.loadJson('data.peds') or {}) do addModel(model) end
-        local selected = pr_lib.inputDialog('NPC do painel de layout', {
+        local selected = admin.inputDialog('NPC do painel de layout', {
             { type = 'select', label = 'Modelo do NPC', options = models, searchable = true, required = true,
                 default = manager and manager.model or 'a_m_m_business_01' },
             { type = 'number', label = 'Distância de interação', default = manager and manager.radius or 2.0, min = 1, max = 3, precision = 1, required = true },
         })
         if not selected then return reopen() end
         GarageVisualClient.editNpc(true)
-        utils.notify('Posicione e gire o NPC no interior. Clique para fixar e ENTER para salvar.', 'inform')
+        admin.notify('Posicione e gire o NPC no interior. Clique para fixar e ENTER para salvar.', 'inform')
         local finished = false
         local function finish(placement)
             if finished then return end
@@ -1750,18 +1737,20 @@ local function visualManagerOptions(self)
             if value then
                 save(value)
             else
-                if placement then utils.notify('Posicionamento do NPC inválido.', 'error') end
+                if placement then admin.notify('Posicionamento do NPC inválido.', 'error') end
                 reopen()
             end
             GarageVisualClient.editNpc(false)
         end
-        local started = pr_lib.devtools.placePed(selected[1], 1, finish, {
-            preview = true, freezePlayer = true, heading = manager and manager.heading or 0.0,
-            heightOffset = 0.0, heightStep = 0.01, modelTimeout = 5000,
-        })
+        local started = admin.tool(function(done)
+            return pr_lib.devtools.placePed(selected[1], 1, done, {
+                preview = true, freezePlayer = true, heading = manager and manager.heading or 0.0,
+                heightOffset = 0.0, heightStep = 0.01, modelTimeout = 5000,
+            })
+        end, finish)
         if not started then finish(nil) end
     end
-    utils.createMenu({ id = id, title = 'Painel de layout — ' .. k, menu = 'rhd:ipl_settings_' .. k, options = {
+    local options = {
         { title = 'Ir ao interior para posicionar', icon = 'warehouse', disabled = not interiorPoint,
             description = 'Teleporta ao primeiro elevador interno ou ao preview do modelo.',
             onSelect = function()
@@ -1783,17 +1772,20 @@ local function visualManagerOptions(self)
                 teleportToIplPoint({ garage = k, coords = coords, ipl = data.model, bucket = data.bucket, returnMenu = id })
                 gzf.setVisualGarage(k)
             end },
-        { title = 'Abrir e pré-visualizar aparência', icon = 'palette', disabled = not manager or not catalog,
-            description = 'Use estando próximo do ponto configurado.',
-            onSelect = function()
-                GarageVisualClient.open(k, id)
-            end },
         { title = 'Remover ponto do painel', icon = 'trash', disabled = not manager,
             onSelect = function()
-                local answer = pr_lib.alertDialog({ header = 'Remover gerenciador?', content = 'O visual salvo será mantido.', cancel = true })
+                local answer = admin.alertDialog({ header = 'Remover gerenciador?', content = 'O visual salvo será mantido.', cancel = true })
                 if answer == 'confirm' then save(false) else reopen() end
             end },
-    } })
+    }
+    if not admin.hosted() then
+        table.insert(options, #options, {
+            title = 'Abrir e pré-visualizar aparência', icon = 'palette', disabled = not manager or not catalog,
+            description = 'Use estando próximo do ponto configurado.',
+            onSelect = function() GarageVisualClient.open(k, id) end,
+        })
+    end
+    admin.menu({ id = id, title = 'Painel de layout — ' .. k, menu = 'rhd:ipl_settings_' .. k, options = options })
 end
 
 local function iplOptions(self)
@@ -1848,23 +1840,23 @@ local function iplOptions(self)
         }
     }
 
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 --- Change garage label
 local function changeGarageLabel(self)
     local k, v = self.k, self.v ---@type string, GarageData
     
-    local inputLabel = pr_lib.inputDialog(GarageBridge.locale("input.admin.header_changelabel"), {
+    local inputLabel = admin.inputDialog(GarageBridge.locale("input.admin.header_changelabel"), {
         { type = 'input', label = GarageBridge.locale("input.admin.label_changelabel"), placeholder = 'Alta Garage, Pilbox Garage, Etc', required = true, min = 1 },
     })
 
     if inputLabel then
         local newLabel = inputLabel[1]
-        GarageZone[newLabel] = v
-        GarageZone[k] = nil
-        gzf.save(GarageZone)
-        utils.notify(GarageBridge.locale("notify.admin.success_changelabel", newLabel))
+        admin.zones()[newLabel] = v
+        admin.zones()[k] = nil
+        if not admin.save() then return end
+        admin.notify(GarageBridge.locale("notify.admin.success_changelabel", newLabel))
         listGarage()
     else
         returnToContext(self.returnMenu)
@@ -1875,7 +1867,7 @@ end
 local function setspawnpoint(self)
     local k, v = self.k, self.v ---@type string, GarageData
     if not v.zones then
-        utils.notify("Garagens IPL nao usam locais de spawn por polyzone.", "error")
+        admin.notify("Garagens IPL nao usam locais de spawn por polyzone.", "error")
         returnToContext(self.returnMenu)
         return
     end
@@ -1906,7 +1898,7 @@ local function setspawnpoint(self)
                     Wait(1000)
                     SetPedCoordsKeepVehicle(GarageBridge.cache.ped, coords.x, coords.y, coords.z)
                     DoScreenFadeIn(500)
-                    setspawnpoint({ k = k, v = GarageZone[k], returnMenu = self.returnMenu })
+                    setspawnpoint({ k = k, v = admin.zones()[k], returnMenu = self.returnMenu })
                 end
             }
         end
@@ -1917,20 +1909,20 @@ local function setspawnpoint(self)
         icon = "pen-to-square",
         onSelect = function ()
             local sp = { c = asp, v = avsp }
-            local pr = spawnPoint.create(v.zones, true, sp, v.type) ---@type table<string, vector3[]|string[]>
+            local pr = admin.world(spawnPoint.create, v.zones, true, sp, v.type) ---@type table<string, vector3[]|string[]>
             if not pr then
-                setspawnpoint({ k = k, v = GarageZone[k], returnMenu = self.returnMenu })
+                setspawnpoint({ k = k, v = admin.zones()[k], returnMenu = self.returnMenu })
                 return
             end
-            GarageZone[k].spawnPoint = pr.c
-            GarageZone[k].spawnPointVehicle = pr.v
-            GarageParkingEditor.afterSpots(k)
-            utils.notify("The spawn point has been successfully set", "success", 8000)
-            gzf.save(GarageZone)
-            setspawnpoint({ k = k, v = GarageZone[k], returnMenu = self.returnMenu })
+            admin.zones()[k].spawnPoint = pr.c
+            admin.zones()[k].spawnPointVehicle = pr.v
+            GarageParkingEditor.afterSpots(k, admin)
+            admin.notify("The spawn point has been successfully set", "success", 8000)
+            if not admin.save() then return end
+            setspawnpoint({ k = k, v = admin.zones()[k], returnMenu = self.returnMenu })
         end
     }
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 --- Add & Remove job
@@ -1966,15 +1958,15 @@ local function jobOptions(self)
                                         v.job = nil
                                     end
 
-                                    GarageZone[k].job = v.job
-                                    utils.notify(GarageBridge.locale("notify.admin.success_deleted_access"), "success")
-                                    gzf.save( GarageZone )
-                                    jobOptions({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+                                    admin.zones()[k].job = v.job
+                                    admin.notify(GarageBridge.locale("notify.admin.success_deleted_access"), "success")
+                                    if not admin.save() then return end
+                                    jobOptions({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
                                 end
                             }
                         }
                     }
-                    utils.createMenu(contextJob2)
+                    admin.menu(contextJob2)
                 end
             }
         end
@@ -1984,7 +1976,7 @@ local function jobOptions(self)
         title = GarageBridge.locale("context.admin.add_job"),
         icon = "plus",
         onSelect = function ()
-            local input = pr_lib.inputDialog(GarageBridge.locale("input.admin.garage_access"), {
+            local input = admin.inputDialog(GarageBridge.locale("input.admin.garage_access"), {
                 { type = 'input', label = GarageBridge.locale("input.admin.garage_access_job"), placeholder = 'police, ambulance, etc', required = true },
                 { type = 'number', label = GarageBridge.locale("input.admin.garage_access_grade_job"), required = true}
             })
@@ -1993,15 +1985,15 @@ local function jobOptions(self)
                 local name, rank = input[1], input[2]
                 if not v.job then v.job = {} end
                 v.job[name] = rank
-                GarageZone[k].job = v.job
-                utils.notify(GarageBridge.locale("notify.admin.success_added_access", input[1]))
-                gzf.save( GarageZone )
+                admin.zones()[k].job = v.job
+                admin.notify(GarageBridge.locale("notify.admin.success_added_access", input[1]))
+                if not admin.save() then return end
             end
-            jobOptions({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+            jobOptions({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
         end
     }
 
-    utils.createMenu(contextJob)
+    admin.menu(contextJob)
 end
 
 --- Add & Remove gang
@@ -2037,15 +2029,15 @@ local function gangOptions(self)
                                         v.gang = nil
                                     end
                                     
-                                    GarageZone[k].gang = v.gang
-                                    utils.notify(GarageBridge.locale("notify.admin.success_deleted_access"), "success")
-                                    gzf.save( GarageZone )
-                                    gangOptions({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+                                    admin.zones()[k].gang = v.gang
+                                    admin.notify(GarageBridge.locale("notify.admin.success_deleted_access"), "success")
+                                    if not admin.save() then return end
+                                    gangOptions({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
                                 end
                             }
                         }
                     }
-                    utils.createMenu(contextGang2)
+                    admin.menu(contextGang2)
                 end
             }
         end
@@ -2055,7 +2047,7 @@ local function gangOptions(self)
         title = GarageBridge.locale("context.admin.add_gang"),
         icon = "plus",
         onSelect = function ()
-            local input = pr_lib.inputDialog(GarageBridge.locale("input.admin.garage_access"), {
+            local input = admin.inputDialog(GarageBridge.locale("input.admin.garage_access"), {
                 { type = 'input', label = GarageBridge.locale("input.admin.garage_access_gang"), placeholder = 'ballas, vagos, etc', required = true },
                 { type = 'number', label = GarageBridge.locale("input.admin.garage_access_grade_gang"), required = true}
             })
@@ -2063,15 +2055,15 @@ local function gangOptions(self)
             if input then
                 if not v.gang then v.gang = {} end
                 v.gang[input[1]] = tonumber(input[2])
-                GarageZone[k].gang = v.gang
-                utils.notify(GarageBridge.locale("notify.admin.success_added_access", input[1]))
-                gzf.save( GarageZone )
+                admin.zones()[k].gang = v.gang
+                admin.notify(GarageBridge.locale("notify.admin.success_added_access", input[1]))
+                if not admin.save() then return end
             end
-            gangOptions({ k = k, v = GarageZone[k], parentMenu = self.parentMenu })
+            gangOptions({ k = k, v = admin.zones()[k], parentMenu = self.parentMenu })
         end
     }
 
-    utils.createMenu(contextGang)
+    admin.menu(contextGang)
 end
 
 local function setVehicles(garage)
@@ -2108,23 +2100,23 @@ local function setVehicles(garage)
 
     if not value.vehicles then value.vehicles = {} end
 
-    local input = pr_lib.inputDialog("Carros da Garagem", {
+    local input = admin.inputDialog("Carros da Garagem", {
         { type = "multi-select", label = 'Lista', placeholder = 'Selecionar', options = options, default = value.vehicles ,searchable = true, required = false }
     })
 
     if input then
         if not value.vehicles then value.vehicles = {} end
         value.vehicles = input[1] or {}
-        GarageZone[key].vehicles = value.vehicles
-        utils.notify("Lista de Veículos alterada com sucesso!", "success", 10000)
-        gzf.save( GarageZone )
+        admin.zones()[key].vehicles = value.vehicles
+        admin.notify("Lista de Veículos alterada com sucesso!", "success", 10000)
+        if not admin.save() then return end
     end
     returnToContext(garage.returnMenu)
 end
 
 local function configureParkingMeters(args)
-    GarageParkingEditor.configure(args.k)
-    gzf.save(GarageZone)
+    GarageParkingEditor.configure(args.k, admin)
+    if not admin.save() then return end
     returnToContext(args.returnMenu)
 end
 
@@ -2133,7 +2125,7 @@ local function editGarageSettings(args)
     local v = args.v
 
     local function reopenSettings()
-        editGarageSettings({ k = k, v = GarageZone[k], parentMenu = args.parentMenu })
+        editGarageSettings({ k = k, v = admin.zones()[k], parentMenu = args.parentMenu })
     end
 
     local context = {
@@ -2145,20 +2137,20 @@ local function editGarageSettings(args)
                 title = "Garagem de Apreensão (Impound): " .. (v.impound and "ATIVADO" or "DESATIVADO"),
                 icon = "building-shield",
                 onSelect = function()
-                    GarageZone[k].impound = not v.impound
-                    gzf.save(GarageZone)
+                    admin.zones()[k].impound = not v.impound
+                    if not admin.save() then return end
                     reopenSettings()
-                    utils.notify("Configuração de apreensão alterada!", "success")
+                    admin.notify("Configuração de apreensão alterada!", "success")
                 end
             },
             {
                 title = "Garagem Compartilhada: " .. (v.shared and "ATIVADO" or "DESATIVADO"),
                 icon = "people-arrows",
                 onSelect = function()
-                    GarageZone[k].shared = not v.shared
-                    gzf.save(GarageZone)
+                    admin.zones()[k].shared = not v.shared
+                    if not admin.save() then return end
                     reopenSettings()
-                    utils.notify("Configuração de compartilhamento alterada!", "success")
+                    admin.notify("Configuração de compartilhamento alterada!", "success")
                 end
             },
             {
@@ -2166,14 +2158,14 @@ local function editGarageSettings(args)
                 icon = "recycle",
                 onSelect = function()
                     local newPersist = not v.persist
-                    GarageZone[k].persist = newPersist
+                    admin.zones()[k].persist = newPersist
                     if newPersist then
-                        GarageZone[k].interaction = nil
+                        admin.zones()[k].interaction = nil
                         notifyPersistentOpeningIgnored()
                     end
-                    gzf.save(GarageZone)
+                    if not admin.save() then return end
                     reopenSettings()
-                    utils.notify("Configuração de persistência alterada!", "success")
+                    admin.notify("Configuração de persistência alterada!", "success")
                 end
             },
             {
@@ -2182,14 +2174,14 @@ local function editGarageSettings(args)
                 disabled = not v.persist,
                 description = 'Prazo apos destrancar sem sair: '..tostring(v.persistenceCooldownSeconds or (v.parking and v.parking.exitCooldownSeconds) or 120)..' segundos.',
                 onSelect = function()
-                    local input=pr_lib.inputDialog('Retorno da persistencia',{
+                    local input=admin.inputDialog('Retorno da persistencia',{
                         {type='number',label='Prazo apos destrancar (segundos)',required=true,min=10,max=86400,
                             default=v.persistenceCooldownSeconds or (v.parking and v.parking.exitCooldownSeconds) or 120,
                             description='Volta a estacionado somente se continuar parado no local; nao ativa cobranca.'}
                     })
                     if input then
-                        GarageZone[k].persistenceCooldownSeconds=input[1]
-                        gzf.save(GarageZone)
+                        admin.zones()[k].persistenceCooldownSeconds=input[1]
+                        if not admin.save() then return end
                     end
                     reopenSettings()
                 end
@@ -2227,14 +2219,14 @@ local function editGarageSettings(args)
                         { value = "cycles", label = "Bicicletas" }
                     }
 
-                    local input = pr_lib.inputDialog("Editar Categorias de Veículos", {
+                    local input = admin.inputDialog("Editar Categorias de Veículos", {
                         { type = "multi-select", label = "Categorias Permitidas", options = typeOptions, default = type(v.type) == "table" and v.type or {v.type}, required = true }
                     })
 
                     if input and input[1] then
-                        GarageZone[k].type = input[1]
-                        gzf.save(GarageZone)
-                        utils.notify("Categorias de veículos atualizadas!", "success")
+                        admin.zones()[k].type = input[1]
+                        if not admin.save() then return end
+                        admin.notify("Categorias de veículos atualizadas!", "success")
                     end
                     reopenSettings()
                 end
@@ -2245,8 +2237,8 @@ local function editGarageSettings(args)
                 description = "Como os jogadores abrem ou interagem com esta garagem.",
                 onSelect = function()
                     if v.persist or (v.ipl and v.ipl.enabled) then
-                        GarageZone[k].interaction = nil
-                        gzf.save(GarageZone)
+                        admin.zones()[k].interaction = nil
+                        if not admin.save() then return end
                         notifyPersistentOpeningIgnored()
                         reopenSettings()
                         return
@@ -2259,7 +2251,7 @@ local function editGarageSettings(args)
                         currentMethod = v.interaction or "keypressed"
                     end
 
-                    local input = pr_lib.inputDialog("Método de Abertura", {
+                    local input = admin.inputDialog("Método de Abertura", {
                         { type = "select", label = "Escolha o método", options = {
                             { value = "radial", label = "Usando Radial Menu" },
                             { value = "keypressed", label = "Usando Tecla E" },
@@ -2270,18 +2262,18 @@ local function editGarageSettings(args)
                     if input and input[1] then
                         local newMethod = input[1]
                         if newMethod == "targetped" then
-                            local spawnedPedCoords = pedcreator.start(v.zones)
+                            local spawnedPedCoords = admin.world(pedcreator.start, v.zones)
                             if spawnedPedCoords then
-                                GarageZone[k].interaction = spawnedPedCoords
-                                gzf.save(GarageZone)
-                                utils.notify("Método de abertura atualizado para NPC!", "success")
+                                admin.zones()[k].interaction = spawnedPedCoords
+                                if not admin.save() then return end
+                                admin.notify("Método de abertura atualizado para NPC!", "success")
                             else
-                                utils.notify("Criação de NPC cancelada.", "error")
+                                admin.notify("Criação de NPC cancelada.", "error")
                             end
                         else
-                            GarageZone[k].interaction = newMethod
-                            gzf.save(GarageZone)
-                            utils.notify("Método de abertura atualizado com sucesso!", "success")
+                            admin.zones()[k].interaction = newMethod
+                            if not admin.save() then return end
+                            admin.notify("Método de abertura atualizado com sucesso!", "success")
                         end
                     end
                     reopenSettings()
@@ -2289,7 +2281,7 @@ local function editGarageSettings(args)
             }
         }
     }
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 local function openGarageLocationMenu(self)
@@ -2299,7 +2291,7 @@ local function openGarageLocationMenu(self)
     end
 
     local contextId = "rhd:garage_location_" .. self.k
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Localizacao: " .. self.k,
         menu = "rhd:action_garage",
@@ -2325,7 +2317,7 @@ end
 local listStoredGarageVehicles
 
 local function pullStoredGarageVehicle(self)
-    CreateThread(function()
+    admin.run(function()
         local ped = GarageBridge.cache.ped
         local position = GetOffsetFromEntityInWorldCoords(ped, 0.0, 4.0, 0.5)
         local target = {
@@ -2335,7 +2327,7 @@ local function pullStoredGarageVehicle(self)
             w = GetEntityHeading(ped),
         }
 
-        local response = GarageBridge.callback.await(
+        local response = admin.await(
             'forge_garage:cb_server:adminPullGarageVehicle',
             false,
             self.garage,
@@ -2345,7 +2337,7 @@ local function pullStoredGarageVehicle(self)
 
         if not response or response.success ~= true then
             local reason = response and response.reason or "unknown_error"
-            utils.notify("Nao foi possivel puxar o veiculo: " .. reason, "error", 8000)
+            admin.notify("Nao foi possivel puxar o veiculo: " .. reason, "error", 8000)
             returnToContext(self.returnMenu)
             return
         end
@@ -2373,7 +2365,7 @@ local function pullStoredGarageVehicle(self)
             SetVehicleOnGroundProperly(vehicle)
         end
 
-        utils.notify(
+        admin.notify(
             response.reused and "Veiculo persistente retirado do bucket." or "Veiculo retirado da garagem.",
             "success"
         )
@@ -2403,7 +2395,7 @@ local function openStoredGarageVehicleActions(self)
     local ipl = self.garageData and self.garageData.ipl
     local isIpl = ipl and ipl.enabled
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = vehicle.label or vehicle.vehicle or vehicle.plate or "Veiculo",
         menu = self.returnMenu,
@@ -2443,15 +2435,15 @@ local function openStoredGarageVehicleActions(self)
 end
 
 listStoredGarageVehicles = function(self)
-    CreateThread(function()
-        local response = GarageBridge.callback.await(
+    admin.run(function()
+        local response = admin.await(
             'forge_garage:cb_server:getPersistentGarageVehicles',
             false,
             self.k
         )
 
         if not response or response.allowed ~= true then
-            utils.notify("Acesso administrativo negado.", "error")
+            admin.notify("Acesso administrativo negado.", "error")
             returnToContext(self.parentMenu)
             return
         end
@@ -2502,7 +2494,7 @@ listStoredGarageVehicles = function(self)
             }
         end
 
-        utils.createMenu({
+        admin.menu({
             id = contextId,
             title = ("Veiculos: %s (%s)"):format(self.label or self.k, #vehicles),
             menu = self.parentMenu,
@@ -2546,7 +2538,7 @@ local function openGarageVehicleMenu(self)
         args = { index = self.k, value = self.v, returnMenu = contextId },
     }
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Vagas e Veiculos: " .. self.k,
         menu = "rhd:action_garage",
@@ -2556,7 +2548,7 @@ end
 
 local function openGarageConfigurationMenu(self)
     local contextId = "rhd:garage_config_" .. self.k
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Configuracoes: " .. self.k,
         menu = "rhd:action_garage",
@@ -2614,7 +2606,7 @@ local function openGaragePermissionsMenu(self)
         }
     end
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Permissoes: " .. self.k,
         menu = "rhd:action_garage",
@@ -2628,7 +2620,7 @@ local function openGarageAdminMenu(self)
         and self.v.ipl and ((self.v.ipl.entries and self.v.ipl.entries[1] and self.v.ipl.entries[1].coords) or self.v.ipl.entry)
         or self.v.zones and self.v.zones.points and self.v.zones.points[1]
 
-    utils.createMenu({
+    admin.menu({
         id = contextId,
         title = "Acoes Administrativas: " .. self.k,
         menu = "rhd:action_garage",
@@ -2652,7 +2644,7 @@ local function openGarageAdminMenu(self)
 end
 
 local function openGarageActionsMenu(self)
-    utils.createMenu({
+    admin.menu({
         id = "rhd:action_garage",
         title = self.k,
         menu = "rhd:list_garage",
@@ -2721,7 +2713,7 @@ listGarage = function(parentMenu, parentResource)
         }
     }
 
-    for k, v in pairs(GarageZone) do
+    for k, v in pairs(admin.zones()) do
         local isIpl = v.ipl and v.ipl.enabled
         context.options[#context.options + 1] = {
             title = k,
@@ -2843,11 +2835,11 @@ listGarage = function(parentMenu, parentResource)
                         }
                     }
                 end
-                utils.createMenu(context2)
+                admin.menu(context2)
             end
         }
     end
-    utils.createMenu(context)
+    admin.menu(context)
 end
 
 local playerLoaded = false
@@ -2876,7 +2868,12 @@ RegisterNetEvent('forge_garage:client:syncConfig', function(newconfig)
     gzf.refresh()
 end)
 
+admin.bindOpen(function() listGarage() end)
+
 RegisterNetEvent("forge_garage:client:garagelist", function(parentMenu, parentResource)
+    local caller = GetInvokingResource()
+    if admin.hosted() or not GarageBridge.callback.await('forge_garage:admin:canOpen', false) or admin.hosted() then return end
+    parentResource = parentResource or caller
     garageParentMenu = nil
     garageParentResource = nil
     listGarage(parentMenu, parentResource)

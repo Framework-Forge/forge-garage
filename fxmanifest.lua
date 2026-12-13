@@ -1,6 +1,6 @@
 fx_version("cerulean")
 game("gta5")
-version("1.4.7")
+version("1.4.8")
 author("Reyghita Hafizh Firmanda")
 description("Garage system for ESX & QBCore made by RHD Team")
 
@@ -25,6 +25,7 @@ client_scripts({
 	"client/main.lua",
 	"client/jobvehshop.lua",
 	"client/police_impound.lua",
+	"client/admin.lua",
 	"client/creator.lua",
 })
 
@@ -36,6 +37,7 @@ server_scripts({
 	"server/db_update.lua",
 	"server/vehicle_identity.lua",
 	"server/db.lua",
+	"server/admin.lua",
 	"server/main.lua",
 	"server/parking.lua",
 	"server/police_impound.lua",

@@ -457,28 +457,7 @@ GarageBridge.callback.register('forge_garage:cb_server:getVehicleInfoByPlate', f
     return GarageDB.gpvbp(plate)
 end)
 
-local function hasGarageAdminAccess(source)
-    if source == 0 then return true end
-    if IsPlayerAceAllowed(source, "group.admin")
-        or IsPlayerAceAllowed(source, "admin")
-        or IsPlayerAceAllowed(source, "command.garagelist") then
-        return true
-    end
-
-    local hasPermission = pr_lib.framework and pr_lib.framework.HasPermission
-    if type(hasPermission) == "function" then
-        local ok, allowed = pcall(hasPermission, source, { "god", "admin" })
-        if ok and allowed then return true end
-    end
-
-    return false
-end
-
-GarageBridge.callback.register('forge_garage:cb_server:getPersistentGarageVehicles', function(source, garageName)
-    if not hasGarageAdminAccess(source) then
-        return { allowed = false, vehicles = {} }
-    end
-
+GarageAdmin.callback('forge_garage:cb_server:getPersistentGarageVehicles', function(_, _, garageName)
     local outsideOnly = garageName == "__outside__"
     if not outsideOnly and (type(garageName) ~= "string" or not GarageZone or not GarageZone[garageName]) then
         return { allowed = true, vehicles = {} }
@@ -540,18 +519,18 @@ GarageBridge.callback.register('forge_garage:cb_server:getPersistentGarageVehicl
     end)
 
     return { allowed = true, vehicles = vehicles, outside = outsideOnly }
-end)
-GarageBridge.callback.register('forge_garage:cb_server:adminPullGarageVehicle', function(source, garageName, plate, coords)
-    if not hasGarageAdminAccess(source) then
-        return { success = false, reason = "permission_denied" }
-    end
+end, function() return { allowed = false, vehicles = {} } end)
+GarageAdmin.callback('forge_garage:cb_server:adminPullGarageVehicle', function(source, _, garageName, plate, coords)
     if type(garageName) ~= "string" or type(plate) ~= "string" or type(coords) ~= "table" then
         return { success = false, reason = "invalid_request" }
     end
 
     local x, y, z = tonumber(coords.x), tonumber(coords.y), tonumber(coords.z)
     local heading = tonumber(coords.w or coords.h) or 0.0
-    if not x or not y or not z then
+    local function finite(value)
+        return value and value == value and math.abs(value) < math.huge
+    end
+    if not finite(x) or not finite(y) or not finite(z) or not finite(heading) then
         return { success = false, reason = "invalid_coords" }
     end
 
@@ -630,6 +609,9 @@ GarageBridge.callback.register('forge_garage:cb_server:adminPullGarageVehicle', 
         displayPlate = displayPlate,
         reused = reused,
     }
+end, function() return { success = false, reason = "permission_denied" } end, function(result, garageName)
+    local label = garageName == "__outside__" and "Fora da garagem" or garageName:gsub('%c', ' '):sub(1, 100)
+    return ("Veículo %s retirado · %s"):format(tostring(result.plate):sub(1, 24), label)
 end)
 
 --- Event
@@ -641,21 +623,25 @@ RegisterNetEvent("forge_garage:server:removeTemp", function ( data )
     end
 end)
 
-GarageBridge.addCommand('removeTemp', {
+GarageAdmin.addCommand('removeTemp', {
     help = 'Recuperar garagem de player',
-    restricted = 'group.admin',
     params = {
         { name = 'id', help = 'ID do player', type = 'number' }
     }
 }, function(source, args)
-    if args.id then
-        local citizenid = pr_lib.framework.GetIdentifier(tonumber(args.id))
-        local playerName = pr_lib.framework.GetPlayerName(tonumber(args.id))
-        tempVehicle[citizenid] = nil
-        GarageBridge.notify(tonumber(args.id), {description = "Seus veículos de aluguel foram recuperados.", type = "success", duration = 10000})
+    local target = math.tointeger(tonumber(args.id))
+    local citizenid = target and target > 0 and pr_lib.framework.GetIdentifier(target)
+    if not citizenid then
+        if source > 0 then
+            GarageBridge.notify(source, {description = "ID inválido ou jogador offline.", type = "error", duration = 10000})
+        end
+        return
+    end
+    local playerName = pr_lib.framework.GetPlayerName(target) or tostring(target)
+    tempVehicle[citizenid] = nil
+    GarageBridge.notify(target, {description = "Seus veículos de aluguel foram recuperados.", type = "success", duration = 10000})
+    if source > 0 then
         GarageBridge.notify(source, {description = "Garagem recuperada do id: " .. args.id .. " cidadão: " .. citizenid .. " de nome " .. playerName .. ".", type = "success", duration = 10000})
-    else
-        GarageBridge.notify(source, {description = "ID inválido.", type = "error", duration = 10000})
     end
 end)
 
@@ -701,7 +687,7 @@ end)
 
 RegisterNetEvent("forge_garage:server:saveGarageZone", function(fileData)
     if GetInvokingResource() then return end
-    if not hasGarageAdminAccess(source) then return end
+    if not GarageAdmin.canAccess(source) then return end
     if type(fileData) ~= "table" or type(fileData) == "nil" then return end
     if Parking and Parking.validateConfig then
         local ok, valid, reason = pcall(Parking.validateConfig, fileData)

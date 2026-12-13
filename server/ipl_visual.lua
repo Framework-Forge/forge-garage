@@ -65,13 +65,11 @@ GarageBridge.callback.register('forge_garage:visual:save', function(src, name, v
     if not persist(name, 'visual', normalized, (ipl.visualRevision or 0) + 1) then return { success = false, message = 'Não foi possível salvar o visual.' } end
     return reply(ipl)
 end)
-GarageBridge.callback.register('forge_garage:visual:properties', function(src)
-    if not admin(src) then return {} end
+GarageAdmin.callback('forge_garage:visual:properties', function()
     if not pr_lib.housing.getProvider() then return {} end
     return pr_lib.database.query('SELECT property_id, street FROM properties ORDER BY property_id') or {}
-end)
-GarageBridge.callback.register('forge_garage:visual:configure', function(src, name, manager)
-    if not admin(src) then return { success = false, message = 'Acesso administrativo necessário.' } end
+end, function() return {} end)
+GarageAdmin.callback('forge_garage:visual:configure', function(_, canCommit, name, manager)
     local garage = type(name) == 'string' and GarageZone[name]
     if not garage or not garage.ipl or not garage.ipl.enabled then return { success = false, message = 'Garagem IPL inválida.' } end
     local value
@@ -84,6 +82,12 @@ GarageBridge.callback.register('forge_garage:visual:configure', function(src, na
             end
         end
     end
+    if canCommit and not canCommit() then
+        return { success = false, message = 'As garagens foram alteradas ou a sessão expirou. Reabra o plugin.' }
+    end
     local ok = persist(name, 'manager', value)
-    return { success = ok, message = ok and 'Gerenciador atualizado.' or 'Não foi possível salvar o ponto.' }
+    return { success = ok, message = ok and 'Gerenciador atualizado.' or 'Não foi possível salvar o ponto.', manager = value or false }
+end, function() return { success = false, message = 'Acesso administrativo necessário.' } end, function(_, name, manager)
+    local action = manager == false and 'Gerenciador removido' or 'Gerenciador configurado'
+    return ('%s · %s'):format(action, name:gsub('%c', ' '):sub(1, 120))
 end)
